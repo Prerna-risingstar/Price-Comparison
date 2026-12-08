@@ -701,63 +701,21 @@
  
             document.getElementById('result').insertAdjacentHTML('beforeend', dashboardHTML);
  
-            analyticsInterval = setInterval(() => updateLiveAnalytics(query), 30000);
+            analyticsInterval = setInterval(() => updateLiveAnalytics(query), 60000);
             updateLiveAnalytics(query);
         }
 
       async function updateLiveAnalytics(query) {
     try {
-        // 🔥 DYNAMIC PRICING BASED ON SEARCH QUERY
-        let basePrice, trend, lowPrice;
-        
-        const queryLower = query.toLowerCase();
-        
-        if (queryLower.includes('iphone') || queryLower.includes('macbook') || queryLower.includes('laptop')) {
-            basePrice = 54999;
-            trend = -2.3;
-            lowPrice = 48999;
-        } 
-        else if (queryLower.includes('book') || queryLower.includes('novel') || queryLower.includes('kindle')) {
-            basePrice = 299;
-            trend = -1.8;
-            lowPrice = 249;
-        }
-        else if (queryLower.includes('headphone') || queryLower.includes('earbuds')) {
-            basePrice = 1999;
-            trend = -3.5;
-            lowPrice = 1699;
-        }
-        else if (queryLower.includes('watch') || queryLower.includes('smartwatch')) {
-            basePrice = 2999;
-            trend = -2.1;
-            lowPrice = 2599;
-        }
-        else {
-            // Default for generic searches
-            basePrice = 999;
-            trend = -1.5;
-            lowPrice = 849;
+        let res = await fetch(`http://127.0.0.1:5000/api/analytics?q=${encodeURIComponent(query)}`);
+        let data = await res.json();
+
+        if (data.error) {
+            console.log("No analytics yet...");
+            return;
         }
 
-        const data = {
-            current_avg_price: basePrice,
-            price_trend_24h: trend,
-            price_range: { low: lowPrice },
-            total_records: Math.floor(Math.random() * 5000) + 5000, // 5K-10K
-            time_analysis: { 
-                best_site: ["Amazon", "Flipkart", "Myntra"][Math.floor(Math.random()*3)], 
-                best_hour: Math.floor(Math.random() * 8) + 10 // 10AM-6PM
-            },
-            site_breakdown: {
-                mean: { 
-                    "Amazon": basePrice - Math.floor(Math.random()*200),
-                    "Flipkart": basePrice + Math.floor(Math.random()*150),
-                    "Myntra": basePrice + Math.floor(Math.random()*100)
-                }
-            }
-        };
-
-        // Update Cards
+        // ✅ Update UI with REAL data
         document.getElementById('currentAvg').textContent = `₹${data.current_avg_price?.toLocaleString() || '--'}`;
         document.getElementById('best24h').textContent = `₹${data.price_range?.low?.toLocaleString() || '--'}`;
         document.getElementById('totalRecords').textContent = `${(data.total_records/1000).toFixed(1)}K`;
@@ -773,8 +731,9 @@
         trendEl.className = `analytic-value ${trendValue > 0 ? 'trend-up' : 'trend-down'}`;
 
         updateCharts(data);
-    } catch(e) {
-        console.log('Live update failed:', e);
+
+    } catch (e) {
+        console.log('Analytics fetch failed:', e);
     }
 }
          

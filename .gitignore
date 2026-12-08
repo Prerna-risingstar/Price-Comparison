@@ -1,0 +1,12 @@
+# Secrets & Environment
+.env
+backend/.env
+
+# Python
+backend/venv/
+**/__pycache__/
+*.pyc
+
+# Node
+**/node_modules/
+frontend/dist/
