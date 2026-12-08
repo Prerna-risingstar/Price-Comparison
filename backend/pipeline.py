@@ -6,6 +6,7 @@ import html
 import os
 import re
 import threading
+import tempfile
 import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -785,13 +786,40 @@ class PriceComparisonService:
         self.rate_limiter = SlidingWindowRateLimiter(max_requests=30, window_seconds=60)
         self.session = create_retrying_session()
         self.csv_lock = threading.Lock()
+        self._writable_csv_path = self._resolve_writable_csv_path()
         self._ensure_csv_exists()
 
+    def _resolve_writable_csv_path(self) -> Path:
+        if os.getenv("VERCEL") == "1":
+            return Path(tempfile.gettempdir()) / "price_history.csv"
+        try:
+            if self.csv_path.exists():
+                with open(self.csv_path, "a", encoding="utf-8"):
+                    pass
+                return self.csv_path
+        except OSError:
+            return Path(tempfile.gettempdir()) / "price_history.csv"
+        return self.csv_path
+
+    def _active_read_csv_path(self) -> Path:
+        if self._writable_csv_path != self.csv_path and self._writable_csv_path.exists():
+            return self._writable_csv_path
+        return self.csv_path
+
     def _ensure_csv_exists(self) -> None:
-        if not self.csv_path.exists():
-            pd.DataFrame(columns=["query", "site", "price", "timestamp", "title", "link"]).to_csv(
-                self.csv_path, index=False
-            )
+        target = self._writable_csv_path
+        if target.exists():
+            return
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if target != self.csv_path and self.csv_path.exists():
+                target.write_bytes(self.csv_path.read_bytes())
+            else:
+                pd.DataFrame(columns=["query", "site", "price", "timestamp", "title", "link"]).to_csv(
+                    target, index=False
+                )
+        except OSError:
+            pass
 
     @property
     def api_key(self) -> str:
@@ -880,8 +908,9 @@ class PriceComparisonService:
             return 0
 
         with self.csv_lock:
+            read_path = self._active_read_csv_path()
             try:
-                existing_df = pd.read_csv(self.csv_path) if self.csv_path.exists() else pd.DataFrame()
+                existing_df = pd.read_csv(read_path) if read_path.exists() else pd.DataFrame()
             except Exception:
                 existing_df = pd.DataFrame()
 
@@ -890,15 +919,19 @@ class PriceComparisonService:
             df["timestamp"] = pd.to_datetime(df["timestamp"], errors="coerce")
             df["price"] = pd.to_numeric(df["price"], errors="coerce")
             df = df.dropna(subset=["price", "timestamp"]).tail(10000)
-            df.to_csv(self.csv_path, index=False)
+            try:
+                df.to_csv(self._writable_csv_path, index=False)
+            except OSError:
+                return 0
             return len(rows)
 
     def get_record_count(self) -> int:
         with self.csv_lock:
+            read_path = self._active_read_csv_path()
             try:
-                if not self.csv_path.exists():
+                if not read_path.exists():
                     return 0
-                df = pd.read_csv(self.csv_path, usecols=["price"])
+                df = pd.read_csv(read_path, usecols=["price"])
                 return int(len(df))
             except Exception:
                 return 0
@@ -909,8 +942,9 @@ class PriceComparisonService:
         meta = classify_query(normalized_query)
 
         with self.csv_lock:
+            read_path = self._active_read_csv_path()
             try:
-                df = pd.read_csv(self.csv_path) if self.csv_path.exists() else pd.DataFrame()
+                df = pd.read_csv(read_path) if read_path.exists() else pd.DataFrame()
             except Exception:
                 df = pd.DataFrame()
 

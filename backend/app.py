@@ -51,10 +51,10 @@ def create_app(service: PriceComparisonService | None = None, async_history: boo
         force_refresh = request.args.get("refresh", "false").lower() in ("1", "true", "yes")
         payload = svc.search_products(query, force_refresh=force_refresh)
 
-        # Persist cleaned observations asynchronously so response latency stays fast
+        # Persist cleaned observations asynchronously locally, or synchronously on serverless
         results = payload.get("results", [])
         if results and not payload.get("cache_hit", False):
-            if async_history:
+            if async_history and os.getenv("VERCEL") != "1":
                 worker = threading.Thread(
                     target=svc.save_history,
                     args=(query, results),
